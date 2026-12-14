@@ -83,7 +83,7 @@ impl<'a, S: CorimStore<'a>> Verifier<'a, S> {
         let mut acs = Vec::new();
         acs.append(&mut evidence_ects);
 
-        let mut ref_vals = self.match_reference_values(&acs);
+        let mut ref_vals = self.match_reference_values(scheme, &acs)?;
         acs.append(&mut ref_vals);
 
         let mut ev_vals = self.match_endorsement_values(&acs);
@@ -147,16 +147,17 @@ impl<'a, S: CorimStore<'a>> Verifier<'a, S> {
         Ok(())
     }
 
-    fn match_reference_values(&self, acs: &[Ect<'a>]) -> Vec<Ect<'a>> {
+    fn match_reference_values(&self, scheme: &dyn Scheme, acs: &[Ect<'a>]) -> Result<Vec<Ect<'a>>> {
         let mut res: Vec<Ect<'a>> = Vec::new();
 
         for rv in self.corims.iter_rv() {
+            let condition = scheme.apply_reference_value_transforms(rv.condition)?;
             for acs_ect in acs {
                 let Some(acs_ect) = acs_ect.as_element_ect() else {
                     continue;
                 };
 
-                if !ect_match(&rv.condition, acs_ect) {
+                if !ect_match(&condition, acs_ect) {
                     continue;
                 }
 
@@ -166,7 +167,7 @@ impl<'a, S: CorimStore<'a>> Verifier<'a, S> {
             }
         }
 
-        res
+        Ok(res)
     }
 
     fn match_endorsement_values(&self, act: &[Ect<'a>]) -> Vec<Ect<'a>> {

@@ -8,7 +8,7 @@ use ccatoken::{
     token::{PLATFORM_PROFILE, PLATFORM_PROFILE_2024, REALM_PROFILE, REALM_PROFILE_2024},
 };
 use corim_rs::{
-    CryptoKeyTypeChoice, EnvironmentMap,
+    CryptoKeyTypeChoice, EnvironmentMap, MeasuredElementTypeChoice,
     core::{
         Bytes, Digest, HashAlgorithm, RawValueType, RawValueTypeChoice, TaggedBytes,
         TaggedUeidType, Text, UeidType, Uri,
@@ -21,11 +21,11 @@ use corim_rs::{
 };
 use ear::claim::TRUSTWORTHY_INSTANCE;
 
-use crate::authority::jwk_to_crypto_key;
 use crate::ect::{CmType, Ect, ElementEct, ElementMap};
 use crate::policy::Policy;
 use crate::result::Error;
 use crate::scheme::Scheme;
+use crate::{authority::jwk_to_crypto_key, custom_error};
 
 pub const PSA_IMPL_ID_TAG: u64 = 600;
 pub const PSA_REFVAL_ID_TAG: u64 = 601;
@@ -142,6 +142,62 @@ impl Scheme for CcaScheme {
                 text: include_str!("realm.rego").to_string(),
             },
         ]
+    }
+
+    fn apply_reference_value_transforms<'a>(
+        &self,
+        rv_condition: ElementEct<'a>,
+    ) -> Result<ElementEct<'a>, Error> {
+        use digest::DynDigest;
+        use sha2::{Digest as Sha2Digest, Sha256, Sha384, Sha512};
+        use sha3::{Sha3_224, Sha3_256, Sha3_384, Sha3_512};
+
+        // Clone a mutable version in which to make changes
+        let mut ect = rv_condition.clone();
+
+        // Visit elements whose mkey is "cca.software-component", and transform the reference digests
+        // into zero-extended digests.
+        if let Some(element_list) = &mut ect.element_list {
+            for element in element_list {
+                if let Some(MeasuredElementTypeChoice::Tstr(mkey)) = &element.mkey
+                    && mkey == "cca.software-component"
+                    && let Some(digests) = &mut element.mval.digests
+                {
+                    for digest in digests {
+                        let mut h: Box<dyn DynDigest> = match digest.alg {
+                            HashAlgorithm::Sha256
+                            | HashAlgorithm::Sha256_120
+                            | HashAlgorithm::Sha256_128
+                            | HashAlgorithm::Sha256_32
+                            | HashAlgorithm::Sha256_64
+                            | HashAlgorithm::Sha256_96 => Box::new(Sha256::new()),
+                            HashAlgorithm::Sha384 => Box::new(Sha384::new()),
+                            HashAlgorithm::Sha512 => Box::new(Sha512::new()),
+                            HashAlgorithm::Sha3_224 => Box::new(Sha3_224::new()),
+                            HashAlgorithm::Sha3_256 => Box::new(Sha3_256::new()),
+                            HashAlgorithm::Sha3_384 => Box::new(Sha3_384::new()),
+                            HashAlgorithm::Sha3_512 => Box::new(Sha3_512::new()),
+                            _ => {
+                                return Err(custom_error!(
+                                    "Reference value digest has unsupported algorithm {}",
+                                    digest.alg
+                                ));
+                            }
+                        };
+
+                        // Perform a hash-extend from zero: write the zeroes, then write the original digest,
+                        // before finally computing the new digest over that combination.
+                        let width = digest.val.len();
+                        h.update(vec![0; width].as_slice());
+                        h.update(digest.val.as_slice());
+                        let new_digest = h.finalize();
+                        digest.val = new_digest.as_ref().into();
+                    }
+                }
+            }
+        }
+
+        Ok(ect)
     }
 }
 

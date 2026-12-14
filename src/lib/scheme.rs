@@ -2,6 +2,7 @@ use log::debug;
 
 use corim_rs::{Corim, CryptoKeyTypeChoice, EnvironmentMap, ProfileTypeChoice};
 
+use crate::ElementEct;
 use crate::corim::is_rim_valid;
 use crate::ect::Ect;
 use crate::policy::Policy;
@@ -68,4 +69,11 @@ pub trait Scheme {
     ) -> Result<Vec<Ect<'a>>>;
     /// Get [Policy] instances associated with the scheme.
     fn get_policies(&self) -> Vec<Policy>;
+
+    /// Perform any scheme-specific transformations on the given reference value condition.
+    /// (The Arm CCA scheme uses this hook to zero-extend the reference digests to match the evidence specification).
+    fn apply_reference_value_transforms<'a>(
+        &self,
+        rv_condition: ElementEct<'a>,
+    ) -> Result<ElementEct<'a>>;
 }
