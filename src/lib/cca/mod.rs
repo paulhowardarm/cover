@@ -165,12 +165,7 @@ impl Scheme for CcaScheme {
                 {
                     for digest in digests {
                         let mut h: Box<dyn DynDigest> = match digest.alg {
-                            HashAlgorithm::Sha256
-                            | HashAlgorithm::Sha256_120
-                            | HashAlgorithm::Sha256_128
-                            | HashAlgorithm::Sha256_32
-                            | HashAlgorithm::Sha256_64
-                            | HashAlgorithm::Sha256_96 => Box::new(Sha256::new()),
+                            HashAlgorithm::Sha256 => Box::new(Sha256::new()),
                             HashAlgorithm::Sha384 => Box::new(Sha384::new()),
                             HashAlgorithm::Sha512 => Box::new(Sha512::new()),
                             HashAlgorithm::Sha3_224 => Box::new(Sha3_224::new()),
@@ -192,6 +187,15 @@ impl Scheme for CcaScheme {
                         h.update(digest.val.as_slice());
                         let new_digest = h.finalize();
                         digest.val = new_digest.as_ref().into();
+
+                        // Make sure we don't have an unexpected change of the digest width
+                        if digest.val.len() != width {
+                            return Err(custom_error!(
+                                "Hash extension of reference value has unexpectedly altered the digest width from {} bytes to {}",
+                                width,
+                                digest.val.len()
+                            ));
+                        }
                     }
                 }
             }
@@ -489,8 +493,67 @@ fn realm_to_ect<'a>(realm: &RealmClaims) -> Result<Ect<'a>, Error> {
 #[cfg(test)]
 mod test {
     use corim_rs::PkixBase64KeyType;
+    use test_case::test_case;
 
     use super::*;
+
+    // Helper function to wrap a single Digest up as an ElementEct for a reference value.
+    // This function is used in testing the zero-extension of reference value digests.
+    fn software_component_reference(digest: Digest) -> ElementEct<'static> {
+        let mut ect = ElementEct::new().cmtype(CmType::ReferenceValues);
+        ect.add_element(ElementMap {
+            mkey: Some("cca.software-component".into()),
+            mval: MeasurementValuesMapBuilder::new()
+                .digest(vec![digest])
+                .build()
+                .unwrap(),
+        });
+        ect
+    }
+
+    // Expected values were computed independently with Python's hashlib over
+    // a digest-width zero prefix followed by the sample bytes 0, 1, ..., width - 1.
+    #[test_case(HashAlgorithm::Sha256, 32, "uyJ1xJ8orVLK5tVeNKl0pYx6O6Jvl26Oy756U2kY3HM"; "sha256")]
+    #[test_case(HashAlgorithm::Sha384, 48, "_oP3QtHKtccJoMQkcpgx-_-bW7l0imGPC26gT-H95NVG9AQOf8lYey5rra2myUGw"; "sha384")]
+    #[test_case(HashAlgorithm::Sha512, 64, "MxfMPDxo6t9gglygSppNI4xzzSrXVdKsR5NS7m5WEnpfyMZdzFBzJGrIKxvgeXxL3MGmwGGVVY0ZVXOfpgfbAw"; "sha512")]
+    #[test_case(HashAlgorithm::Sha3_224, 28, "QqmKukFlTRrrCXYq6SbU3krMoqit-EttL7HhHQ"; "sha3_224")]
+    #[test_case(HashAlgorithm::Sha3_256, 32, "-Gfl3wiy1DzB49aj3rRUVF5XRpi5od1B6lYwiiHbpgE"; "sha3_256")]
+    #[test_case(HashAlgorithm::Sha3_384, 48, "Jvr7ZiLDOuhmIS634FnwxRymqSw7WZhhIM2ObG0_R157Udhfi8S29zEGRUHbFdC-"; "sha3_384")]
+    #[test_case(HashAlgorithm::Sha3_512, 64, "FlZrMZBHRX0TQD7KpXx2Tlz43a56lpsMLdHOSN_SM38sSWJqAdBL9NaMoaigqj9NFEy1fPdpfnX47-kG2r9gOw"; "sha3_512")]
+    fn extends_reference_digest(alg: HashAlgorithm, width: u8, expected: &str) {
+        let ect = software_component_reference(Digest {
+            alg: alg.clone(),
+            val: (0..width).collect::<Vec<_>>().into(),
+        });
+        let transformed = CcaScheme::new()
+            .apply_reference_value_transforms(ect)
+            .unwrap();
+        let elements = transformed.element_list.unwrap();
+        let [component] = elements.as_slice() else {
+            panic!("expected one software component");
+        };
+        let expected_digest = Digest {
+            alg,
+            val: Bytes::try_from(expected).unwrap(),
+        };
+        assert_eq!(component.mval.digests, Some(vec![expected_digest]));
+    }
+
+    #[test]
+    fn rejects_unsupported_reference_digest() {
+        let alg = HashAlgorithm::Sha256_128;
+        let ect = software_component_reference(Digest {
+            alg: alg.clone(),
+            val: (0..16).collect::<Vec<u8>>().into(),
+        });
+        let error = CcaScheme::new()
+            .apply_reference_value_transforms(ect)
+            .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            format!("Reference value digest has unsupported algorithm {alg}")
+        );
+    }
 
     #[test]
     fn evidence_to_ect() {
