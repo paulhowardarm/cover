@@ -150,7 +150,7 @@ impl Scheme for CcaScheme {
     ) -> Result<ElementEct<'a>, Error> {
         use digest::DynDigest;
         use sha2::{Digest as Sha2Digest, Sha256, Sha384, Sha512};
-        use sha3::{Sha3_224, Sha3_256, Sha3_384, Sha3_512};
+        use sha3::{Sha3_256, Sha3_384, Sha3_512};
 
         // Clone a mutable version in which to make changes
         let mut ect = rv_condition.clone();
@@ -168,7 +168,6 @@ impl Scheme for CcaScheme {
                             HashAlgorithm::Sha256 => Box::new(Sha256::new()),
                             HashAlgorithm::Sha384 => Box::new(Sha384::new()),
                             HashAlgorithm::Sha512 => Box::new(Sha512::new()),
-                            HashAlgorithm::Sha3_224 => Box::new(Sha3_224::new()),
                             HashAlgorithm::Sha3_256 => Box::new(Sha3_256::new()),
                             HashAlgorithm::Sha3_384 => Box::new(Sha3_384::new()),
                             HashAlgorithm::Sha3_512 => Box::new(Sha3_512::new()),
@@ -516,7 +515,6 @@ mod test {
     #[test_case(HashAlgorithm::Sha256, 32, "uyJ1xJ8orVLK5tVeNKl0pYx6O6Jvl26Oy756U2kY3HM"; "sha256")]
     #[test_case(HashAlgorithm::Sha384, 48, "_oP3QtHKtccJoMQkcpgx-_-bW7l0imGPC26gT-H95NVG9AQOf8lYey5rra2myUGw"; "sha384")]
     #[test_case(HashAlgorithm::Sha512, 64, "MxfMPDxo6t9gglygSppNI4xzzSrXVdKsR5NS7m5WEnpfyMZdzFBzJGrIKxvgeXxL3MGmwGGVVY0ZVXOfpgfbAw"; "sha512")]
-    #[test_case(HashAlgorithm::Sha3_224, 28, "QqmKukFlTRrrCXYq6SbU3krMoqit-EttL7HhHQ"; "sha3_224")]
     #[test_case(HashAlgorithm::Sha3_256, 32, "-Gfl3wiy1DzB49aj3rRUVF5XRpi5od1B6lYwiiHbpgE"; "sha3_256")]
     #[test_case(HashAlgorithm::Sha3_384, 48, "Jvr7ZiLDOuhmIS634FnwxRymqSw7WZhhIM2ObG0_R157Udhfi8S29zEGRUHbFdC-"; "sha3_384")]
     #[test_case(HashAlgorithm::Sha3_512, 64, "FlZrMZBHRX0TQD7KpXx2Tlz43a56lpsMLdHOSN_SM38sSWJqAdBL9NaMoaigqj9NFEy1fPdpfnX47-kG2r9gOw"; "sha3_512")]
